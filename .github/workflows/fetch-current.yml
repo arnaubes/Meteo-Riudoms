@@ -25,10 +25,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
 
       - name: Instalar dependencias
-        run: npm ci
+        run: npm install
 
       - name: Fetch condiciones actuales
         env:
@@ -47,6 +46,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "Sin cambios en los datos"
           else
-            git commit -m "🌡️ Update current conditions $(date -u '+%Y-%m-%d %H:%M UTC')"
+            git commit -m "Update current conditions $(date -u '+%Y-%m-%d %H:%M UTC')"
             git push
           fi
