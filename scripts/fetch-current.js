@@ -21,11 +21,29 @@ const DRY_RUN = process.argv.includes('--dry-run');
 
 const API_KEY = process.env.WEATHERLINK_API_KEY;
 const API_SECRET = process.env.WEATHERLINK_API_SECRET;
-const STATION_ID = process.env.WEATHERLINK_STATION_ID;
+let STATION_ID = process.env.WEATHERLINK_STATION_ID;
 
-if (!API_KEY || !API_SECRET || !STATION_ID) {
-  console.error('[ERROR] Faltan variables de entorno. Copia .env.example a .env y rellena las credenciales.');
+if (!API_KEY || !API_SECRET) {
+  console.error('[ERROR] Faltan WEATHERLINK_API_KEY o WEATHERLINK_API_SECRET en el .env');
   process.exit(1);
+}
+
+/**
+ * Auto-descubre el station_id numérico llamando a /v2/stations.
+ * Útil cuando solo se conoce el device_id (MAC) del hardware.
+ */
+async function resolveStationId() {
+  if (STATION_ID) return; // ya lo tenemos
+  console.log('[SETUP] WEATHERLINK_STATION_ID no configurado — auto-descubriendo...');
+  const url = `https://api.weatherlink.com/v2/stations?api-key=${API_KEY}`;
+  const res = await fetch(url, { headers: { 'X-Api-Secret': API_SECRET } });
+  if (!res.ok) throw new Error(`No se pudo listar estaciones: ${res.status} ${await res.text()}`);
+  const json = await res.json();
+  const stations = json.stations || [];
+  if (stations.length === 0) throw new Error('La cuenta no tiene estaciones asociadas');
+  STATION_ID = String(stations[0].station_id);
+  console.log(`[SETUP] Estación encontrada: "${stations[0].station_name}" → station_id=${STATION_ID}`);
+  console.log('[SETUP] Añade WEATHERLINK_STATION_ID=' + STATION_ID + ' a tu .env para evitar esta llamada extra');
 }
 
 // ─── Conversiones de unidades ─────────────────────────────────────────────────
@@ -182,6 +200,7 @@ function writeJson(filePath, data) {
 
 async function main() {
   try {
+    await resolveStationId();
     const apiResponse = await fetchCurrentConditions();
     const { now, today } = parseCurrentData(apiResponse);
 

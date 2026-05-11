@@ -18,12 +18,26 @@ const DATA_DIR = path.join(__dirname, '..', 'data', 'daily');
 
 const API_KEY = process.env.WEATHERLINK_API_KEY;
 const API_SECRET = process.env.WEATHERLINK_API_SECRET;
-const STATION_ID = process.env.WEATHERLINK_STATION_ID;
+let STATION_ID = process.env.WEATHERLINK_STATION_ID;
 const TZ = process.env.TZ || 'Europe/Madrid';
 
-if (!API_KEY || !API_SECRET || !STATION_ID) {
-  console.error('[ERROR] Faltan variables de entorno. Copia .env.example a .env');
+if (!API_KEY || !API_SECRET) {
+  console.error('[ERROR] Faltan WEATHERLINK_API_KEY o WEATHERLINK_API_SECRET en el .env');
   process.exit(1);
+}
+
+async function resolveStationId() {
+  if (STATION_ID) return;
+  console.log('[SETUP] Auto-descubriendo station_id...');
+  const res = await fetch(`https://api.weatherlink.com/v2/stations?api-key=${API_KEY}`, {
+    headers: { 'X-Api-Secret': API_SECRET }
+  });
+  if (!res.ok) throw new Error(`No se pudo listar estaciones: ${res.status}`);
+  const json = await res.json();
+  const stations = json.stations || [];
+  if (!stations.length) throw new Error('Sin estaciones en la cuenta');
+  STATION_ID = String(stations[0].station_id);
+  console.log(`[SETUP] Estación: "${stations[0].station_name}" → station_id=${STATION_ID}`);
 }
 
 // ─── Conversiones ─────────────────────────────────────────────────────────────
@@ -236,6 +250,7 @@ function extractRecords(apiResponse) {
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
+  await resolveStationId();
   const dateStr = getTargetDate();
   const outputPath = path.join(DATA_DIR, `${dateStr}.json`);
 
