@@ -1,0 +1,20 @@
+{
+  "date": "2026-05-11",
+  "updated_at": "2026-05-11T14:15:00Z",
+  "temp_max": 27.3,
+  "temp_max_at": "15:20",
+  "temp_min": 14.1,
+  "temp_min_at": "06:45",
+  "rain_total": 3.2,
+  "rain_rate_max": 12.4,
+  "pressure_max": 1015.8,
+  "pressure_min": 1011.2,
+  "wind_gust_max": 42.3,
+  "wind_gust_dir": 290,
+  "wind_gust_dir_cardinal": "WNW",
+  "wind_10min_max": 28.1,
+  "wind_10min_dir": 285,
+  "wind_10min_dir_cardinal": "WNW",
+  "uv_max": 7,
+  "solar_max": 892
+}

@@ -1,0 +1,26 @@
+{
+  "name": "riudoms-meteo",
+  "version": "2.0.0",
+  "description": "Dashboard estació meteorològica Davis - Riudoms (Tarragona)",
+  "main": "scripts/fetch-current.js",
+  "scripts": {
+    "fetch": "node scripts/fetch-current.js",
+    "fetch:daily": "node scripts/fetch-daily.js",
+    "backfill": "node scripts/backfill.js",
+    "serve": "npx serve . -p 3000",
+    "test:api": "node scripts/fetch-current.js --dry-run"
+  },
+  "dependencies": {
+    "node-fetch": "^3.3.2",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "serve": "^14.2.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "type": "module",
+  "author": "Riudoms Meteo",
+  "license": "MIT"
+}

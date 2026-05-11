@@ -1,0 +1,20 @@
+{
+  "date": "2026-04-27",
+  "records_count": 96,
+  "temp_max": 28.4,
+  "temp_max_at": "14:15",
+  "temp_min": 17.8,
+  "temp_min_at": "07:45",
+  "rain_total": 0,
+  "rain_rate_max": 0,
+  "pressure_max": 1011,
+  "pressure_min": 1011.4,
+  "wind_gust_max": 12.1,
+  "wind_gust_dir": 89,
+  "wind_gust_dir_cardinal": "E",
+  "wind_10min_max": 3.6,
+  "wind_10min_dir": 229,
+  "wind_10min_dir_cardinal": "SW",
+  "uv_max": 5,
+  "solar_max": 359
+}

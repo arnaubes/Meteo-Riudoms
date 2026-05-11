@@ -1,0 +1,20 @@
+{
+  "date": "2026-02-20",
+  "records_count": 96,
+  "temp_max": 18,
+  "temp_max_at": "14:30",
+  "temp_min": 6.5,
+  "temp_min_at": "06:15",
+  "rain_total": 0,
+  "rain_rate_max": 0,
+  "pressure_max": 1010.1,
+  "pressure_min": 1000.6,
+  "wind_gust_max": 38.2,
+  "wind_gust_dir": 66,
+  "wind_gust_dir_cardinal": "ENE",
+  "wind_10min_max": 17.5,
+  "wind_10min_dir": 238,
+  "wind_10min_dir_cardinal": "WSW",
+  "uv_max": 3,
+  "solar_max": 489
+}

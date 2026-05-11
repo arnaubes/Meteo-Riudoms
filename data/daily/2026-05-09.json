@@ -1,0 +1,20 @@
+{
+  "date": "2026-05-09",
+  "records_count": 96,
+  "temp_max": 32.8,
+  "temp_max_at": "15:45",
+  "temp_min": 19.2,
+  "temp_min_at": "06:15",
+  "rain_total": 0,
+  "rain_rate_max": 0,
+  "pressure_max": 1010.2,
+  "pressure_min": 1003.4,
+  "wind_gust_max": 40.7,
+  "wind_gust_dir": 70,
+  "wind_gust_dir_cardinal": "ENE",
+  "wind_10min_max": 6.4,
+  "wind_10min_dir": 174,
+  "wind_10min_dir_cardinal": "S",
+  "uv_max": 8,
+  "solar_max": 237
+}

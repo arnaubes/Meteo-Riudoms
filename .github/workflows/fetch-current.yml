@@ -1,0 +1,52 @@
+name: Fetch Current Conditions
+
+on:
+  schedule:
+    # Cada 15 minutos
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    # Permite ejecución manual desde la interfaz de GitHub
+
+jobs:
+  fetch-current:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: write  # Necesario para hacer push al repo
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Fetch condiciones actuales
+        env:
+          WEATHERLINK_API_KEY: ${{ secrets.WEATHERLINK_API_KEY }}
+          WEATHERLINK_API_SECRET: ${{ secrets.WEATHERLINK_API_SECRET }}
+          WEATHERLINK_STATION_ID: ${{ secrets.WEATHERLINK_STATION_ID }}
+          TZ: Europe/Madrid
+        run: node scripts/fetch-current.js
+
+      - name: Commit y push si hay cambios
+        run: |
+          git config user.name "WeatherBot"
+          git config user.email "bot@riudoms.meteo"
+          git add data/current.json data/today.json
+          # Solo hace commit si hay cambios reales
+          if git diff --staged --quiet; then
+            echo "Sin cambios en los datos"
+          else
+            git commit -m "🌡️ Update current conditions $(date -u '+%Y-%m-%d %H:%M UTC')"
+            git push
+          fi
