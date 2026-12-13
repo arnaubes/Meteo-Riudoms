@@ -22,3 +22,6 @@ Thumbs.db
 # Build artifacts (si se añade en el futuro)
 dist/
 build/
+
+# Python
+__pycache__/
