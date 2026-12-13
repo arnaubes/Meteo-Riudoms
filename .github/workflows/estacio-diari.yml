@@ -1,0 +1,68 @@
+name: Estació · resum diari per a l'Excel
+
+# Desa cada dia tancat (hora local) a data/estacio/diari/AAAA-MM-DD.json
+# i la resposta crua a data/estacio/raw/. Claude llegeix aquests fitxers
+# cada nit a la 01:00 per actualitzar el llibre Excel.
+
+on:
+  schedule:
+    # Dues passades: 22:10 i 23:10 UTC → sempre almenys una després de mitjanit local
+    # (estiu = 00:10 / 01:10, hivern = 23:10 / 00:10). Els dies ja desats se salten.
+    - cron: '10 22 * * *'
+    - cron: '10 23 * * *'
+  push:
+    branches: [Temps-a-Riudoms-en-directe]
+    paths:
+      - '.github/workflows/estacio-diari.yml'
+      - 'scripts/estacio/**'
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'Recuperar tots els dies que falten des de (AAAA-MM-DD)'
+        required: false
+        default: '2026-07-18'
+      force:
+        description: 'Tornar a descarregar encara que ja existeixin (true/false)'
+        required: false
+        default: 'false'
+
+concurrency:
+  group: estacio-diari
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  diari:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Descarregar dies que falten
+        env:
+          WEATHERLINK_API_KEY: ${{ secrets.WEATHERLINK_API_KEY }}
+          WEATHERLINK_API_SECRET: ${{ secrets.WEATHERLINK_API_SECRET }}
+          WEATHERLINK_STATION_ID: ${{ secrets.WEATHERLINK_STATION_ID }}
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "push" ]; then ARGS="--since=2026-07-18"; fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ARGS="--since=${{ github.event.inputs.since }}"
+            if [ "${{ github.event.inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          fi
+          node scripts/estacio/fetch-dies.mjs $ARGS || echo "El script ha fallat; vegeu data/estacio/estat.json"
+
+      - name: Commit
+        run: |
+          git config user.name "WeatherBot"
+          git config user.email "bot@riudoms.meteo"
+          git add data/estacio/
+          if git diff --staged --quiet; then echo "Sense canvis"; exit 0; fi
+          git commit -m "📅 Estació: resums diaris $(date -u '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
