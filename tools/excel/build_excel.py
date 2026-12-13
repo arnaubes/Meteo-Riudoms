@@ -600,8 +600,8 @@ def build_dict(wb):
     header(ws, r + 1, 1, ['Període', 'Variable', 'Incidència', 'Efecte', ''], height=22)
     q = [
         ('01–04/07/2025', 'Totes', 'Estació encara no instal·lada / sense registre', 'Dies en blanc'),
-        ('Des de 12/2025', 'Int. màx, THW', 'No disponibles a les dades d\'aquest període', 'Columnes en blanc; rècords calculats amb els mesos que en tenen'),
-        ('Des de 12/2025', 'Vel. mitjana', 'Canvi de criteri: abans ≈ màxim de la mitjana 10-minutal, després mitjana diària real', 'Els valors anteriors són més alts; no comparar directament'),
+        ('12/2025 – 17/07/2026', 'Int. màx, THW', 'No disponibles a les dades d\'aquest període (tornen a haver-n\'hi des del 18/07/2026)', 'Columnes en blanc; rècords calculats amb els mesos que en tenen'),
+        ('Des de 12/2025', 'Vel. mitjana', 'Canvi de criteri: fins a 11/2025 ≈ màxim de la mitjana 10-minutal; des de 12/2025 mitjana diària real', 'Els valors anteriors són més alts; no comparar directament'),
         ('04/2026 i 06/2026', 'HR màx / mín', 'Sense dades d\'humitat', 'HR en blanc'),
         ('04/2026 i 06/2026', 'hPa màx / mín', 'Només una lectura diària (màx = mín)', 'L\'oscil·lació diària de pressió no és representativa'),
         ('18/07/2026 →', 'Totes', 'Dades descarregades automàticament de WeatherLink cada nit', 'Columna Font = "WeatherLink API"'),
