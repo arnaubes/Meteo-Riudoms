@@ -11,7 +11,8 @@ Fonts:
 
 Després cal recalcular (LibreOffice) perquè les fórmules tinguin valors desats.
 """
-import argparse, csv, json, glob, os, datetime as dt
+import argparse, csv, json, glob, os, sys, datetime as dt
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.formatting.rule import ColorScaleRule, DataBarRule, CellIsRule, FormulaRule
@@ -158,6 +159,9 @@ COLS = [  # (lletra, capçalera, camp o fórmula, format, grup)
     ('X', '_cal', '=IF(W{r}="",0,W{r})', '0', None),
     ('Y', 'Font', 'font', '@', None),
 ]
+# Claus auxiliars: estació (any·10 + 1 hivern DGF, 2 primavera, 3 estiu, 4 tardor) i any hidrològic (set–ago)
+AUX = [('AK', '_estació', '=IF(OR(C{r}=12,C{r}<=2),(B{r}+(C{r}=12))*10+1,B{r}*10+INT((C{r}-3)/3)+2)'),
+       ('AL', '_any_hidro', '=IF(C{r}>=9,B{r},B{r}-1)')]
 # Columnes auxiliars de desempat (valor + fila·1e-7) per als TOP 10
 TB = {'E': 'Z', 'F': 'AA', 'G': 'AB', 'J': 'AC', 'K': 'AD', 'L': 'AE', 'P': 'AF', 'Q': 'AG', 'R': 'AH', 'S': 'AI', 'T': 'AJ'}
 
@@ -183,6 +187,8 @@ def build_serie(wb, data):
             c.font = f(False, 9, MUTED if letter in 'BCDY' else INK)
             c.alignment = Alignment(horizontal='center')
             if bg: c.fill = fill(bg)
+        for col, _n, fo in AUX:
+            ws[f'{col}{row}'] = fo.format(r=row)
         for col, tb in TB.items():
             cond = f'AND(ISNUMBER({col}{row}),{col}{row}>0)' if col in 'JK' else f'ISNUMBER({col}{row})'
             ws[f'{tb}{row}'] = f'=IF({cond},{col}{row}+ROW()*0.0000001,"")'
@@ -190,7 +196,7 @@ def build_serie(wb, data):
     ws.auto_filter.ref = f'A4:Y{last}'
     widths(ws, {'A': 11.5, 'B': 6, 'C': 5, 'D': 8, 'Y': 22})
     for c in 'EFGHIJKLMNOPQRSTUW': ws.column_dimensions[c].width = 9.5
-    for c in ['V', 'X'] + list(TB.values()):
+    for c in ['V', 'X', 'AK', 'AL'] + list(TB.values()):
         ws.column_dimensions[c].hidden = True
     for c in 'BCD': ws.column_dimensions[c].outlineLevel = 1
     # Format condicional
@@ -204,113 +210,6 @@ def build_serie(wb, data):
 
 # ─── Resum mensual ───────────────────────────────────────────────────────────
 def rng(col, a, b): return f"{SD}!${col}${a}:${col}${b}"
-
-def build_mensual(wb, months, a, b):
-    ws = wb.create_sheet('Resum mensual')
-    title(ws, 'RESUM MENSUAL', 'Estadístiques de cada mes calculades amb fórmules a partir de la Sèrie diària. "—" = sense dades d\'aquesta variable.', 24)
-    nav(ws, 1, 24)
-    heads = ['Mes', 'Clau', 'Dies amb\ndades', 'Cobertura', 'Tmitjana\n(ºC)', 'Mitjana\nTmàx', 'Mitjana\nTmín',
-             'Tmàx\nabsoluta', 'Tmín\nabsoluta', 'Precip.\ntotal (mm)', 'Dies de\npluja', 'Precip. màx\n1 dia (mm)',
-             'Ratxa màx\n(km/h)', 'Vel. mitjana\n(km/h)', 'HR mitjana\n(%)', 'hPa\nmàx', 'hPa\nmín',
-             'Dies\n≥30 ºC', 'Nits trop.\n≥20 ºC', 'Dies de\ngelada', 'Δ Tmitjana vs\nany anterior', 'Δ Precip. vs\nany anterior', 'Tb Tmed', 'Tb Prec']
-    header(ws, 4, 1, heads, height=44)
-    K = rng('D', a, b)
-    def cnt(col, r): return f'COUNTIFS({K},$B{r},{rng(col,a,b)},"<>")'
-    def guard(col, r, expr): return f'=IF({cnt(col,r)}=0,"—",{expr})'
-    for i, (y, m) in enumerate(months):
-        r = 5 + i
-        dim = (dt.date(y + (m == 12), m % 12 + 1, 1) - dt.date(y, m, 1)).days
-        cells = {
-            'A': f'{MESOS[m-1]} {y}', 'B': y * 100 + m,
-            'C': f'=COUNTIFS({K},$B{r},{rng("E",a,b)},"<>")',
-            'D': f'=C{r}/{dim}',
-            'E': guard('G', r, f'AVERAGEIFS({rng("G",a,b)},{K},$B{r})'),
-            'F': guard('E', r, f'AVERAGEIFS({rng("E",a,b)},{K},$B{r})'),
-            'G': guard('F', r, f'AVERAGEIFS({rng("F",a,b)},{K},$B{r})'),
-            'H': guard('E', r, f'_xlfn.MAXIFS({rng("E",a,b)},{K},$B{r})'),
-            'I': guard('F', r, f'_xlfn.MINIFS({rng("F",a,b)},{K},$B{r})'),
-            'J': guard('J', r, f'SUMIFS({rng("J",a,b)},{K},$B{r})'),
-            'K': f'=COUNTIFS({K},$B{r},{rng("J",a,b)},">0")',
-            'L': guard('J', r, f'_xlfn.MAXIFS({rng("J",a,b)},{K},$B{r})'),
-            'M': guard('L', r, f'_xlfn.MAXIFS({rng("L",a,b)},{K},$B{r})'),
-            'N': guard('M', r, f'AVERAGEIFS({rng("M",a,b)},{K},$B{r})'),
-            'O': f'=IF({cnt("H",r)}+{cnt("I",r)}=0,"—",(SUMIFS({rng("H",a,b)},{K},$B{r})+SUMIFS({rng("I",a,b)},{K},$B{r}))/({cnt("H",r)}+{cnt("I",r)}))',
-            'P': guard('P', r, f'_xlfn.MAXIFS({rng("P",a,b)},{K},$B{r})'),
-            'Q': guard('Q', r, f'_xlfn.MINIFS({rng("Q",a,b)},{K},$B{r})'),
-            'R': f'=COUNTIFS({K},$B{r},{rng("E",a,b)},">=30")',
-            'S': f'=COUNTIFS({K},$B{r},{rng("F",a,b)},">=20")',
-            'T': f'=COUNTIFS({K},$B{r},{rng("F",a,b)},"<=0")',
-            'U': f'=IFERROR(E{r}-INDEX($E$5:$E${4+len(months)},MATCH(B{r}-100,$B$5:$B${4+len(months)},0)),"")',
-            'V': f'=IFERROR(J{r}-INDEX($J$5:$J${4+len(months)},MATCH(B{r}-100,$B$5:$B${4+len(months)},0)),"")',
-            'W': f'=IF(ISNUMBER(E{r}),E{r}+ROW()*0.0000001,"")',
-            'X': f'=IF(ISNUMBER(J{r}),J{r}+ROW()*0.0000001,"")',
-        }
-        fmts = {'B': '0', 'C': '0', 'D': '0%', 'K': '0', 'O': '0', 'R': '0', 'S': '0', 'T': '0', 'U': '+0.0;-0.0;0.0', 'V': '+0.0;-0.0;0.0'}
-        for col, v in cells.items():
-            c = ws[f'{col}{r}']; c.value = v
-            style_cell(c, fmts.get(col, '0.0'), bold=(col == 'A'), align=LEFT if col == 'A' else CENTER)
-            if i % 2: c.fill = fill('F7F9FC')
-    last = 4 + len(months)
-    for c in 'BWX': ws.column_dimensions[c].hidden = True
-    widths(ws, {'A': 16})
-    for i in range(3, 23): ws.column_dimensions[L(i)].width = 10.5
-    ws.freeze_panes = 'C5'
-    ws.conditional_formatting.add(f'E5:E{last}', ColorScaleRule(start_type='min', start_color='9DC3E6', mid_type='percentile', mid_value=50, mid_color='FFFFFF', end_type='max', end_color='F4B183'))
-    ws.conditional_formatting.add(f'J5:J{last}', DataBarRule(start_type='num', start_value=0, end_type='max', color='5B9BD5', showValue=True))
-    ws.conditional_formatting.add(f'D5:D{last}', CellIsRule(operator='lessThan', formula=['0.9'], font=Font(name=FONT, color='C0392B', bold=True)))
-    ws.conditional_formatting.add(f'U5:U{last}', CellIsRule(operator='greaterThan', formula=['0'], font=Font(name=FONT, color='C0392B')))
-    ws.conditional_formatting.add(f'U5:U{last}', CellIsRule(operator='lessThan', formula=['0'], font=Font(name=FONT, color='2E75B6')))
-    n = last + 2
-    ws.cell(n, 1, 'Notes').font = f(True, 10, NAVY)
-    notes = ['Cobertura = dies amb dades de temperatura / dies del mes. En vermell, mesos amb menys del 90 % de dies registrats.',
-             'Dies de pluja = dies amb precipitació > 0 mm. Dies de gelada = Tmín ≤ 0 ºC. Nits tropicals = Tmín ≥ 20 ºC.',
-             'Δ vs any anterior = diferència amb el mateix mes de l\'any anterior (només quan hi ha dades dels dos anys).',
-             'HR mitjana = mitjana de les humitats màximes i mínimes diàries.']
-    for k, t in enumerate(notes):
-        c = ws.cell(n + 1 + k, 1, '• ' + t); c.font = f(False, 9, MUTED)
-    ws.sheet_properties.tabColor = C_P
-    return last
-
-# ─── Resum anual ─────────────────────────────────────────────────────────────
-def build_anual(wb, years, a, b):
-    ws = wb.create_sheet('Resum anual')
-    title(ws, 'RESUM ANUAL', 'Any natural. El primer any (2025) comença l\'1 de juliol; l\'any en curs és parcial fins a l\'últim dia amb dades.', 17)
-    nav(ws, 1, 17)
-    heads = ['Any', 'Dies amb\ndades', 'Tmitjana\n(ºC)', 'Tmàx\nabsoluta', 'Data', 'Tmín\nabsoluta', 'Data',
-             'Precip.\ntotal (mm)', 'Dies de\npluja', 'Ratxa màx\n(km/h)', 'Data', 'Dies\n≥30 ºC', 'Nits trop.\n≥20 ºC', 'Dies de\ngelada', 'hPa\nmàx', 'hPa\nmín']
-    header(ws, 4, 1, heads, height=44)
-    Y = rng('B', a, b); A = rng('A', a, b)
-    def date_of(val, col, r):
-        return f'=IFERROR(INDEX({A},MATCH(1,INDEX(({Y}=$A{r})*({rng(col,a,b)}={val}),0),0)),"")'
-    for i, y in enumerate(years + ['TOTAL']):
-        r = 5 + i
-        tot = y == 'TOTAL'
-        cond = '' if tot else f'{Y},$A{r}'
-        def agg(fn, col):
-            if tot: return {'AVG': f'AVERAGE({rng(col,a,b)})', 'MAX': f'MAX({rng(col,a,b)})', 'MIN': f'MIN({rng(col,a,b)})', 'SUM': f'SUM({rng(col,a,b)})'}[fn]
-            return {'AVG': f'AVERAGEIFS({rng(col,a,b)},{cond})', 'MAX': f'_xlfn.MAXIFS({rng(col,a,b)},{cond})', 'MIN': f'_xlfn.MINIFS({rng(col,a,b)},{cond})', 'SUM': f'SUMIFS({rng(col,a,b)},{cond})'}[fn]
-        def cif(col, crit):
-            return f'COUNTIFS({rng(col,a,b)},"{crit}")' if tot else f'COUNTIFS({cond},{rng(col,a,b)},"{crit}")'
-        def dt_(col, cell):
-            if tot: return f'=IFERROR(INDEX({A},MATCH({cell},{rng(col,a,b)},0)),"")'
-            return f'=IFERROR(INDEX({A},MATCH(1,INDEX(({Y}=$A{r})*({rng(col,a,b)}={cell}),0),0)),"")'
-        cells = {
-            'A': 'Tot el període' if tot else y,
-            'B': f'={cif("E","<>")}',
-            'C': f'={agg("AVG","G")}', 'D': f'={agg("MAX","E")}', 'E': dt_('E', f'D{r}'),
-            'F': f'={agg("MIN","F")}', 'G': dt_('F', f'F{r}'),
-            'H': f'={agg("SUM","J")}', 'I': f'={cif("J",">0")}',
-            'J': f'={agg("MAX","L")}', 'K': dt_('L', f'J{r}'),
-            'L': f'={cif("E",">=30")}', 'M': f'={cif("F",">=20")}', 'N': f'={cif("F","<=0")}',
-            'O': f'={agg("MAX","P")}', 'P': f'={agg("MIN","Q")}',
-        }
-        fm = {'A': '0', 'B': '0', 'E': 'dd/mm/yyyy', 'G': 'dd/mm/yyyy', 'K': 'dd/mm/yyyy', 'I': '0', 'L': '0', 'M': '0', 'N': '0'}
-        for col, v in cells.items():
-            c = ws[f'{col}{r}']; c.value = v
-            style_cell(c, fm.get(col, '0.0'), bold=(col == 'A' or tot), bg='EAF0F8' if tot else None)
-    widths(ws, {'A': 14, 'E': 11, 'G': 11, 'K': 11})
-    for c in 'BCDFHIJLMNOP': ws.column_dimensions[c].width = 10
-    ws.sheet_properties.tabColor = C_P
 
 # ─── Rècords ─────────────────────────────────────────────────────────────────
 def build_records(wb, a, b):
@@ -372,7 +271,8 @@ def build_records(wb, a, b):
     ws.sheet_properties.tabColor = 'C0392B'
 
 # ─── TOP 10 ──────────────────────────────────────────────────────────────────
-def build_top(wb, a, b, months, mlast):
+def build_top(wb, a, b, months, rm):
+    f0, mlast = rm['first'], rm['last']
     ws = wb.create_sheet('TOP 10')
     title(ws, 'TOP 10 · RÀNQUINGS', 'Els deu dies més extrems de tota la sèrie i el rànquing de mesos. Es recalcula sol en afegir dies nous.', 16)
     nav(ws, 1, 16)
@@ -410,15 +310,15 @@ def build_top(wb, a, b, months, mlast):
     ws.cell(r2, 1, '② RÀNQUING DE MESOS').font = f(True, 12, NAVY)
     RM = "'Resum mensual'"
     for j, (name, tbcol, valcol, unit, colr) in enumerate([
-            ('🌡️ Mesos més càlids (Tmitjana)', 'W', 'E', 'ºC', C_T), ('🌧️ Mesos més plujosos', 'X', 'J', 'mm', C_P)]):
+            ('🌡️ Mesos més càlids (Tmitjana)', rm['tb_t'], None, 'ºC', C_T), ('🌧️ Mesos més plujosos', rm['tb_p'], None, 'mm', C_P)]):
         c = 1 + j * 4
         ws.cell(r2 + 2, c, name).font = f(True, 11, colr)
         header(ws, r2 + 3, c, ['#', f'Valor ({unit})', 'Mes'], color=colr, height=20)
-        T = f'{RM}!${tbcol}$5:${tbcol}${mlast}'
+        T = f'{RM}!${tbcol}${f0}:${tbcol}${mlast}'
         for k in range(1, min(10, len(months)) + 1):
             rr = r2 + 3 + k
             for jj, v in enumerate([k, f'=IFERROR(ROUND(LARGE({T},{k}),1),"—")',
-                                    f'=IFERROR(INDEX({RM}!$A$5:$A${mlast},MATCH(LARGE({T},{k}),{T},0)),"—")']):
+                                    f'=IFERROR(INDEX({RM}!$A${f0}:$A${mlast},MATCH(LARGE({T},{k}),{T},0)),"—")']):
                 style_cell(ws.cell(rr, c + jj, v), ['0', '0.0', '@'][jj], bold=(jj == 1 and k <= 3))
     # ③ Explorador mensual
     c3 = 9
@@ -426,73 +326,15 @@ def build_top(wb, a, b, months, mlast):
     ws.cell(r2 + 1, c3, 'Tria un mes a la cel·la groga →').font = f(False, 9, MUTED, True)
     sel = ws.cell(r2 + 1, c3 + 3, f'{MESOS[months[-1][1]-1]} {months[-1][0]}')
     style_cell(sel, None, bold=True, bg='FFF2CC'); ws.merge_cells(start_row=r2 + 1, start_column=c3 + 3, end_row=r2 + 1, end_column=c3 + 5)
-    dv = DataValidation(type='list', formula1=f"={RM}!$A$5:$A${mlast}", allow_blank=False)
+    dv = DataValidation(type='list', formula1=f"={RM}!$A${f0}:$A${mlast}", allow_blank=False)
     ws.add_data_validation(dv); dv.add(sel)
-    key = ws.cell(r2 + 1, c3 + 7, f'=INDEX({RM}!$B$5:$B${mlast},MATCH({L(c3+3)}{r2+1},{RM}!$A$5:$A${mlast},0))')
+    key = ws.cell(r2 + 1, c3 + 7, f'=INDEX({RM}!${rm['key']}${f0}:${rm['key']}${mlast},MATCH({L(c3+3)}{r2+1},{RM}!$A${f0}:$A${mlast},0))')
     key.font = f(False, 8, 'BFBFBF'); key.number_format = '0'
     kref = f'${L(c3+7)}${r2+1}'
     for j, (name, col, fn, unit, colr) in enumerate([('🔥 Màximes', 'E', 'LARGE', 'ºC', C_T), ('🌧️ Precipitació', 'J', 'LARGE', 'mm', C_P)]):
         block(r2 + 2, c3 + j * 4, name, col, fn, unit, colr, cond_key=kref)
     widths(ws, {L(i): w for i, w in zip(range(1, 17), [4, 10, 12, 2] * 4)})
     ws.sheet_properties.tabColor = 'B7950B'
-
-# ─── Gràfics ─────────────────────────────────────────────────────────────────
-def build_graphs(wb, mlast, a, b):
-    ws = wb.create_sheet('Gràfics')
-    title(ws, 'GRÀFICS · Evolució mensual i diària', 'Escales i sèries enllaçades al Resum mensual i a la Sèrie diària: s\'actualitzen soles.', 20)
-    nav(ws, 1, 20)
-    rm = wb['Resum mensual']; sd = wb['Sèrie diària']
-    cats = Reference(rm, min_col=1, min_row=5, max_row=mlast)
-
-    ch = chart_base(LineChart(), 'Temperatura mensual (ºC)', 'ºC')
-    for col, colr, dash in [(8, C_T, 'dash'), (6, 'E59866', None), (5, '7F7F7F', None), (7, '7FB3D5', None), (9, '2E75B6', 'dash')]:
-        ch.add_data(Reference(rm, min_col=col, min_row=4, max_row=mlast), titles_from_data=True)
-        color_series(ch.series[-1], colr, dash=dash)
-    ch.set_categories(cats); ws.add_chart(ch, 'A4')
-
-    ch = chart_base(BarChart(), 'Precipitació mensual (mm)', 'mm')
-    ch.add_data(Reference(rm, min_col=10, min_row=4, max_row=mlast), titles_from_data=True)
-    color_series(ch.series[0], C_P, line=False); ch.set_categories(cats); ch.legend = None
-    ch.gapWidth = 60; ws.add_chart(ch, 'K4')
-
-    ch = chart_base(BarChart(), 'Vent: ratxa màxima mensual (km/h)', 'km/h')
-    ch.add_data(Reference(rm, min_col=13, min_row=4, max_row=mlast), titles_from_data=True)
-    color_series(ch.series[0], C_V, line=False); ch.set_categories(cats); ch.legend = None
-    ch.gapWidth = 60; ws.add_chart(ch, 'A20')
-
-    ch = chart_base(LineChart(), 'Pressió atmosfèrica: extrems mensuals (hPa)', 'hPa')
-    for col, colr in [(16, C_B), (17, 'AAB7B8')]:
-        ch.add_data(Reference(rm, min_col=col, min_row=4, max_row=mlast), titles_from_data=True)
-        color_series(ch.series[-1], colr)
-    ch.y_axis.scaling.min = 980; ch.y_axis.scaling.max = 1040
-    ch.set_categories(cats); ws.add_chart(ch, 'K20')
-
-    ch = chart_base(BarChart(), 'Dies de calor (≥30 ºC), nits tropicals i dies de pluja', 'dies')
-    for col, colr in [(18, C_T), (19, 'AF601A'), (11, C_P)]:
-        ch.add_data(Reference(rm, min_col=col, min_row=4, max_row=mlast), titles_from_data=True)
-        color_series(ch.series[-1], colr, line=False)
-    ch.set_categories(cats); ch.gapWidth = 50; ws.add_chart(ch, 'A36')
-
-    # Darrers 365 dies
-    a365 = max(a, b - 364)
-    ch = chart_base(LineChart(), 'Temperatures diàries · darrers 365 dies (ºC)', 'ºC', w=35, h=8.5)
-    for col, colr in [(5, C_T), (6, C_P)]:
-        ch.add_data(Reference(sd, min_col=col, min_row=a365, max_row=b), titles_from_data=False)
-        color_series(ch.series[-1], colr, width=12700)
-    from openpyxl.chart.series import SeriesLabel
-    ch.series[0].tx = SeriesLabel(v='Tmàx'); ch.series[1].tx = SeriesLabel(v='Tmín')
-    ch.set_categories(Reference(sd, min_col=1, min_row=a365, max_row=b))
-    ch.x_axis.number_format = 'mmm yy'; ch.x_axis.tickLblSkip = 30; ch.x_axis.tickMarkSkip = 30
-    ch.display_blanks = 'gap'
-    ws.add_chart(ch, 'K36')
-
-    ch = chart_base(BarChart(), 'Precipitació diària · darrers 365 dies (mm)', 'mm', w=35, h=7)
-    ch.add_data(Reference(sd, min_col=10, min_row=a365, max_row=b), titles_from_data=False)
-    color_series(ch.series[0], C_P, line=False); ch.legend = None; ch.gapWidth = 20
-    ch.set_categories(Reference(sd, min_col=1, min_row=a365, max_row=b))
-    ch.x_axis.number_format = 'mmm yy'; ch.x_axis.tickLblSkip = 30; ch.x_axis.tickMarkSkip = 30
-    ws.add_chart(ch, 'K53')
-    ws.sheet_properties.tabColor = '8E44AD'
 
 # ─── Fulls mensuals ──────────────────────────────────────────────────────────
 MCOLS = [('B', 'Tmàx', 'tmax', '0.0'), ('C', 'Tmín', 'tmin', '0.0'), ('D', 'Tmitjana', 'tmed', '0.0'),
@@ -502,71 +344,6 @@ MCOLS = [('B', 'Tmàx', 'tmax', '0.0'), ('C', 'Tmín', 'tmin', '0.0'), ('D', 'Tm
          ('N', 'hPa mín', 'pmin', '0.0'), ('O', 'THW màx', 'thw_max', '0.0'), ('P', 'THW mín', 'thw_min', '0.0')]
 GROUPS = [('B', 'D', 'TEMPERATURA (ºC)', C_T, F_T), ('E', 'F', 'HUMITAT (%)', C_H, F_H), ('G', 'H', 'PRECIPITACIÓ (mm · mm/h)', C_P, F_P),
           ('I', 'L', 'VENT (km/h · º)', C_V, F_V), ('M', 'N', 'PRESSIÓ (hPa)', C_B, F_B), ('O', 'P', 'SENSACIÓ THW (ºC)', C_S, F_S)]
-
-def build_month(wb, y, m, days):
-    name = f'{ABR[m-1]}{str(y)[2:]}'
-    ws = wb.create_sheet(name)
-    ws.cell(1, 1, f'{MESOS[m-1].upper()} {y} · Riudoms').font = f(True, 14, NAVY)
-    nav(ws, 1, 16)
-    for c1, c2, lab, col, bg in GROUPS:
-        ws[f'{c1}2'] = lab
-        ws.merge_cells(f'{c1}2:{c2}2')
-        ws[f'{c1}2'].font = f(True, 9, WHITE); ws[f'{c1}2'].fill = fill(col); ws[f'{c1}2'].alignment = CENTER
-    header(ws, 3, 1, ['Dia'] + [c[1] for c in MCOLS], height=28)
-    first = 4
-    for i, (d, r) in enumerate(days):
-        row = first + i
-        c = ws.cell(row, 1, d); c.number_format = 'dd/mm'; c.font = f(True, 9); c.alignment = CENTER; c.border = BOX
-        if d.weekday() >= 5: c.fill = fill('F2F2F2')
-        for letter, _, key, fmt in MCOLS:
-            cc = ws[f'{letter}{row}']; cc.value = r.get(key)
-            cc.number_format = fmt; cc.font = f(False, 9); cc.alignment = CENTER; cc.border = BOX
-    last = first + len(days) - 1
-    # Fila resum
-    rs = last + 2
-    stats = [('Mitjana', 'AVERAGE'), ('Màxim', 'MAX'), ('Mínim', 'MIN'), ('Total', 'SUM')]
-    for k, (lab, fn) in enumerate(stats):
-        r = rs + k
-        c = ws.cell(r, 1, lab); c.font = f(True, 9, WHITE); c.fill = fill(NAVY); c.alignment = CENTER
-        for letter, _, key, fmt in MCOLS:
-            if key in ('dir_ratxa', 'dir_dominant'): continue
-            if fn == 'SUM' and key != 'prec': continue
-            cc = ws[f'{letter}{r}']
-            cc.value = f'=IF(COUNT({letter}{first}:{letter}{last})=0,"—",{fn}({letter}{first}:{letter}{last}))'
-            cc.number_format = fmt; cc.font = f(True, 9); cc.alignment = CENTER; cc.border = BOX; cc.fill = fill('EAF0F8')
-    for col_from, col_to, _, _, bg in GROUPS:
-        for col in range(ord(col_from), ord(col_to) + 1):
-            for r in range(first, last + 1):
-                ws[f'{chr(col)}{r}'].fill = fill(bg)
-    ws.conditional_formatting.add(f'B{first}:B{last}', ColorScaleRule(start_type='num', start_value=5, start_color='5B9BD5', mid_type='num', mid_value=22, mid_color='FFFFFF', end_type='num', end_value=38, end_color='E74C3C'))
-    ws.conditional_formatting.add(f'G{first}:G{last}', DataBarRule(start_type='num', start_value=0, end_type='max', color='5B9BD5', showValue=True))
-    widths(ws, {'A': 7})
-    for i in range(2, 17): ws.column_dimensions[L(i)].width = 9
-    ws.freeze_panes = 'B4'
-    # Gràfics
-    cats = Reference(ws, min_col=1, min_row=first, max_row=last)
-    ch = chart_base(LineChart(), 'Temperatura (ºC)', None, 16, 7)
-    for col, colr in [(2, C_T), (4, '7F7F7F'), (3, C_P)]:
-        ch.add_data(Reference(ws, min_col=col, min_row=3, max_row=last), titles_from_data=True); color_series(ch.series[-1], colr)
-    ch.set_categories(cats); ch.x_axis.number_format = 'd'; ch.display_blanks = 'gap'; ws.add_chart(ch, 'R2')
-    ch = chart_base(BarChart(), 'Precipitació (mm)', None, 16, 7)
-    ch.add_data(Reference(ws, min_col=7, min_row=3, max_row=last), titles_from_data=True); color_series(ch.series[0], C_P, line=False)
-    ch.set_categories(cats); ch.legend = None; ch.x_axis.number_format = 'd'; ws.add_chart(ch, 'R17')
-    ch = chart_base(BarChart(), 'Vent: ratxa màxima i velocitat mitjana (km/h)', None, 16, 7)
-    for col, colr in [(9, C_V), (10, 'D4AC0D')]:
-        ch.add_data(Reference(ws, min_col=col, min_row=3, max_row=last), titles_from_data=True); color_series(ch.series[-1], colr, line=False)
-    ch.set_categories(cats); ch.x_axis.number_format = 'd'; ws.add_chart(ch, 'R32')
-    ch = chart_base(LineChart(), 'Pressió (hPa)', None, 16, 7)
-    for col, colr in [(13, C_B), (14, 'AAB7B8')]:
-        ch.add_data(Reference(ws, min_col=col, min_row=3, max_row=last), titles_from_data=True); color_series(ch.series[-1], colr)
-    vals = [r.get(k) for _, r in days for k in ('pmax', 'pmin') if isinstance(r.get(k), (int, float))]
-    if vals:
-        ch.y_axis.scaling.min = (int(min(vals)) // 5) * 5 - 5; ch.y_axis.scaling.max = (int(max(vals)) // 5) * 5 + 10
-    ch.set_categories(cats); ch.x_axis.number_format = 'd'; ch.display_blanks = 'gap'; ws.add_chart(ch, 'R47')
-    ws.sheet_properties.tabColor = 'A6A6A6'
-    ws.print_options.horizontalCentered = True
-    ws.page_setup.orientation = 'landscape'; ws.page_setup.fitToWidth = 1; ws.sheet_properties.pageSetUpPr.fitToPage = True
-    return name
 
 # ─── Diccionari ──────────────────────────────────────────────────────────────
 def build_dict(wb):
@@ -600,8 +377,8 @@ def build_dict(wb):
     header(ws, r + 1, 1, ['Període', 'Variable', 'Incidència', 'Efecte', ''], height=22)
     q = [
         ('01–04/07/2025', 'Totes', 'Estació encara no instal·lada / sense registre', 'Dies en blanc'),
-        ('Des de 12/2025', 'Int. màx, THW', 'No disponibles a les dades d\'aquest període', 'Columnes en blanc; rècords calculats amb els mesos que en tenen'),
-        ('Des de 12/2025', 'Vel. mitjana', 'Canvi de criteri: abans ≈ màxim de la mitjana 10-minutal, després mitjana diària real', 'Els valors anteriors són més alts; no comparar directament'),
+        ('12/2025 – 17/07/2026', 'Int. màx, THW', 'No disponibles a les dades d\'aquest període (tornen a haver-n\'hi des del 18/07/2026)', 'Columnes en blanc; rècords calculats amb els mesos que en tenen'),
+        ('Des de 12/2025', 'Vel. mitjana', 'Canvi de criteri: fins a 11/2025 ≈ màxim de la mitjana 10-minutal; des de 12/2025 mitjana diària real', 'Els valors anteriors són més alts; no comparar directament'),
         ('04/2026 i 06/2026', 'HR màx / mín', 'Sense dades d\'humitat', 'HR en blanc'),
         ('04/2026 i 06/2026', 'hPa màx / mín', 'Només una lectura diària (màx = mín)', 'L\'oscil·lació diària de pressió no és representativa'),
         ('18/07/2026 →', 'Totes', 'Dades descarregades automàticament de WeatherLink cada nit', 'Columna Font = "WeatherLink API"'),
@@ -689,7 +466,282 @@ def build_cover(wb, a, b, sheet_list, updated):
         ws.cell(r, 2, '• ' + t).font = f(False, 9, MUTED, True); r += 1
     ws.sheet_properties.tabColor = NAVY
 
+# ─── Taules estadístiques (v2) ───────────────────────────────────────────────
+import tempfile
+import pandas as pd
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.formatting.rule import Rule
+import stats as ST
+import charts as CH
+
+ALL = [s[0] for s in ST.SPEC]
+NO_MONTHLY = {'cov', 'd_t', 'd_p'}
+
+def days_in_month(y, m):
+    return (dt.date(y + (m == 12), m % 12 + 1, 1) - dt.date(y, m, 1)).days
+
+def add_image(ws, path, anchor, width_px):
+    img = XLImage(path)
+    ratio = img.height / img.width
+    img.width = width_px; img.height = int(width_px * ratio)
+    ws.add_image(img, anchor)
+    return img.height
+
+def notes(ws, row, col, items, title_txt='Notes'):
+    ws.cell(row, col, title_txt).font = f(True, 10, NAVY)
+    for k, t in enumerate(items):
+        ws.cell(row + 1 + k, col, '• ' + t).font = f(False, 9, MUTED)
+    return row + 1 + len(items)
+
+def build_mensual(wb, ctx, months):
+    ws = wb.create_sheet('Resum mensual')
+    title(ws, 'RESUM MENSUAL · totes les estadístiques', 'Cada fila és un mes. En vermell, el valor més alt de cada columna; en blau, el més baix. Una línia separa els anys.', 30)
+    nav(ws, 1, 12)
+    rows = [{'label': f'{MESOS[m-1]} {y}', 'cond_col': 'D', 'cond_val': y * 100 + m, 'days': days_in_month(y, m), 'key': y * 100 + m}
+            for y, m in months]
+    cols, last = ST.table(ws, ctx, 4, 1, rows, ALL, label_head='Mes', key_header='Clau', delta_key_col=True)
+    first = 6
+    # separadors d'any
+    for i, (y, m) in enumerate(months):
+        if m == 1 and i > 0:
+            for c in range(1, ws.max_column + 1):
+                cell = ws.cell(first + i, c)
+                cell.border = Border(top=Side(style='medium', color=NAVY), left=thin, right=thin, bottom=thin)
+    # columnes auxiliars de desempat per al rànquing de mesos (TOP 10)
+    lc = ws.max_column + 1
+    tb_t, tb_p = L(lc), L(lc + 1)
+    for r in range(first, last + 1):
+        ws[f'{tb_t}{r}'] = f'=IF(ISNUMBER({cols["tmed"]}{r}),{cols["tmed"]}{r}+ROW()*0.0000001,"")'
+        ws[f'{tb_p}{r}'] = f'=IF(ISNUMBER({cols["pr"]}{r}),{cols["pr"]}{r}+ROW()*0.0000001,"")'
+    ws.column_dimensions[tb_t].hidden = True; ws.column_dimensions[tb_p].hidden = True
+    ws.conditional_formatting.add(f'{cols["cov"]}{first}:{cols["cov"]}{last}', CellIsRule(operator='lessThan', formula=['0.9'], font=Font(name=FONT, color='C0392B', italic=True)))
+    ws.freeze_panes = ws[f'C{first}']
+    notes(ws, last + 2, 1, [
+        'Mitjana, mediana, desviació estàndard i percentils es calculen amb els valors diaris del mes. P90 Tmàx = valor que només superen el 10 % dels dies; P10 Tmín = valor per sota del qual hi ha el 10 % de les nits.',
+        'Graus-dia: calefacció = Σ (18 − Tmitjana) dels dies amb Tmitjana < 18 ºC; refrigeració = Σ (Tmitjana − 21) dels dies amb Tmitjana > 21 ºC.',
+        'Cobertura = dies amb dades / dies del mes (en vermell si és inferior al 90 %; aleshores els totals i recomptes del mes poden quedar curts).',
+        'Direcció dominant = direcció de vent dominant més repetida entre els dies del mes. Δ = diferència amb el mateix mes de l\'any anterior.'])
+    ws.sheet_properties.tabColor = C_P
+    return {'first': first, 'last': last, 'key': cols['_key'], 'tb_t': tb_t, 'tb_p': tb_p, 'cols': cols}
+
+def build_anual(wb, ctx, years, data):
+    ws = wb.create_sheet('Resum anual')
+    title(ws, 'RESUM ANUAL', 'Any natural (gener–desembre). 2025 comença l\'1 de juliol i l\'any en curs arriba fins a l\'últim dia amb dades: compara\'ls amb prudència.', 30)
+    nav(ws, 1, 12)
+    rows = []
+    for y in years:
+        nd = sum(1 for d, _ in data if d.year == y)
+        rows.append({'label': str(y), 'cond_col': 'B', 'cond_val': y, 'days': nd})
+    rows.append({'label': 'Tot el període', 'cond_col': None, 'cond_val': None, 'days': len(data)})
+    ids = [i for i in ALL if i not in ('d_t', 'd_p')]
+    cols, last = ST.table(ws, ctx, 4, 1, rows, ids, label_head='Any', total_rows=(len(rows) - 1,))
+    # Any hidrològic
+    r = last + 3
+    ws.cell(r, 1, 'ANY HIDROLÒGIC (1 de setembre – 31 d\'agost)').font = f(True, 12, NAVY)
+    ws.cell(r + 1, 1, 'L\'any hidrològic és el període de referència habitual per a estudis de precipitació a Catalunya.').font = f(False, 9, MUTED, True)
+    hy = sorted({(d.year if d.month >= 9 else d.year - 1) for d, rr in data if rr['font']})
+    hrows = []
+    for h in hy:
+        nd = sum(1 for d, _ in data if (d.year if d.month >= 9 else d.year - 1) == h)
+        hrows.append({'label': f'{h}-{str(h+1)[2:]}', 'cond_col': 'AL', 'cond_val': h, 'days': nd})
+    hid = ['n', 'cov', 'tmed', 'tx_abs', 'tx_d', 'tn_abs', 'tn_d', 'pr', 'pr_d0', 'pr_d1', 'pr_d10', 'pr_d30', 'pr_max', 'pr_dd', 'w_gust', 'w_gd', 'i_fd', 'i_tr']
+    _, last2 = ST.table(ws, ctx, r + 3, 1, hrows, hid, label_head='Any hidrològic', highlight=len(hrows) > 1)
+    notes(ws, last2 + 2, 1, ['El 2025-26 comença l\'1 de setembre de 2025; el primer període (2024-25) només té juliol i agost de 2025.',
+                             'Totes les cel·les són fórmules sobre la Sèrie diària: s\'actualitzen soles cada nit.'])
+    ws.freeze_panes = 'B6'
+    ws.sheet_properties.tabColor = C_P
+
+def build_clima(wb, ctx, data, rm):
+    ws = wb.create_sheet('Climatologia')
+    nyears = len({d.year for d, r in data if r['font']})
+    title(ws, 'CLIMATOLOGIA · per mes de l\'any i per estacions',
+          'Agrupa tots els anys disponibles. Per a valors climàtics normals es necessiten 30 anys (OMM): aquests valors són provisionals i guanyaran pes cada any.', 30)
+    nav(ws, 1, 12)
+    ws.cell(4, 1, '① PER MES DE L\'ANY (tots els anys junts, a partir dels valors diaris)').font = f(True, 12, NAVY)
+    rows = [{'label': MESOS[m - 1], 'cond_col': 'C', 'cond_val': m} for m in range(1, 13)]
+    ids = ['n', 'tmed', 'tmed_md', 'tmed_sd', 'tx', 'tx_md', 'tx_p90', 'tx_abs', 'tx_d', 'tn', 'tn_md', 'tn_p10', 'tn_abs', 'tn_d', 'amp',
+           'pr_max', 'pr_dd', 'pr_int', 'w_avg', 'w_gust', 'w_gd', 'w_dir', 'hr', 'hr_min', 'p_avg', 'p_max', 'p_min']
+    cols, last = ST.table(ws, ctx, 5, 1, rows, ids, label_head='Mes')
+    # Precipitació mensual a partir del Resum mensual (només mesos amb cobertura ≥ 90 %)
+    c0 = ws.max_column + 2
+    RMn = "'Resum mensual'"
+    rk = f"{RMn}!${rm['key']}${rm['first']}:${rm['key']}${rm['last']}"
+    rp = f"{RMn}!${rm['cols']['pr']}${rm['first']}:${rm['cols']['pr']}${rm['last']}"
+    rcv = f"{RMn}!${rm['cols']['cov']}${rm['first']}:${rm['cols']['cov']}${rm['last']}"
+    rt = f"{RMn}!${rm['cols']['tmed']}${rm['first']}:${rm['cols']['tmed']}${rm['last']}"
+    ws.cell(5, c0, 'PRECIPITACIÓ MENSUAL (mesos complets ≥90 %)')
+    ws.merge_cells(start_row=5, start_column=c0, end_row=5, end_column=c0 + 5)
+    ws.cell(5, c0).font = Font(name=FONT, bold=True, size=9, color=WHITE); ws.cell(5, c0).fill = fill('2E75B6'); ws.cell(5, c0).alignment = CENTER
+    header(ws, 6, c0, ['Anys\ncomplets', 'Precip.\nmitjana', 'Precip.\nmediana', 'Precip.\nmínima', 'Precip.\nmàxima', 'Tmitjana\nmensual mitjana'], height=40)
+    for i, m in enumerate(range(1, 13)):
+        r = 7 + i
+        M = f'(MOD({rk},100)={m})*({rcv}>=0.9)*ISNUMBER({rp})'
+        fo = [f'=SUMPRODUCT({M})',
+              (f'=IF(SUMPRODUCT({M})=0,"—",SUMPRODUCT({M},{rp})/SUMPRODUCT({M}))', False),
+              (f'=IF(SUMPRODUCT({M})=0,"—",MEDIAN(IF({M},{rp})))', True),
+              (f'=IF(SUMPRODUCT({M})=0,"—",MIN(IF({M},{rp})))', True),
+              (f'=IF(SUMPRODUCT({M})=0,"—",MAX(IF({M},{rp})))', True),
+              (f'=IF(SUMPRODUCT({M}*ISNUMBER({rt}))=0,"—",SUMPRODUCT({M}*ISNUMBER({rt}),{rt})/SUMPRODUCT({M}*ISNUMBER({rt})))', False)]
+        for j, v in enumerate(fo):
+            ref = f'{L(c0 + j)}{r}'
+            if isinstance(v, tuple):
+                ws[ref] = ArrayFormula(ref, v[0]) if v[1] else v[0]
+            else:
+                ws[ref] = v
+            style_cell(ws[ref], '0' if j == 0 else '0.0')
+        for j in range(1, 6):
+            ws.conditional_formatting.add(f'{L(c0 + j)}7:{L(c0 + j)}18', Rule(type='top10', rank=1, dxf=ST.HI_MAX))
+            ws.conditional_formatting.add(f'{L(c0 + j)}7:{L(c0 + j)}18', Rule(type='top10', rank=1, bottom=True, dxf=ST.HI_MIN))
+    for j in range(6): ws.column_dimensions[L(c0 + j)].width = 10.5
+    # ② Estacions
+    r = last + 3
+    ws.cell(r, 1, '② PER ESTACIONS (hivern = desembre, gener i febrer; primavera = MAM; estiu = JJA; tardor = SON)').font = f(True, 12, NAVY)
+    seas = sorted({((d.year + (d.month == 12)) * 10 + 1) if d.month in (12, 1, 2) else d.year * 10 + (d.month - 3) // 3 + 2
+                   for d, rr in data if rr['font']})
+    noms = {1: 'Hivern', 2: 'Primavera', 3: 'Estiu', 4: 'Tardor'}
+    srows = []
+    for k in seas:
+        y, s_ = divmod(k, 10)
+        lab = f'{noms[s_]} {y-1}-{str(y)[2:]}' if s_ == 1 else f'{noms[s_]} {y}'
+        nd = sum(1 for d, _ in data if (((d.year + (d.month == 12)) * 10 + 1) if d.month in (12, 1, 2) else d.year * 10 + (d.month - 3) // 3 + 2) == k)
+        srows.append({'label': lab, 'cond_col': 'AK', 'cond_val': k, 'days': nd})
+    sids = [i for i in ALL if i not in ('d_t', 'd_p')]
+    _, last2 = ST.table(ws, ctx, r + 1, 1, srows, sids, label_head='Estació', label_width=18)
+    notes(ws, last2 + 2, 1, [
+        f'Ara mateix la sèrie té {nyears} anys naturals (incomplets): un mes amb un sol any de dades no és encara una "normal" climàtica.',
+        'Les medianes i percentils són més robustos que les mitjanes davant de dies extrems: són els indicadors recomanats per comparar períodes.',
+        'La precipitació mensual mitjana només fa servir mesos amb almenys el 90 % de dies registrats, per no infravalorar-la.'])
+    ws.freeze_panes = 'B7'
+    ws.sheet_properties.tabColor = '117A65'
+
+def build_year(wb, ctx, y, data, df, tmp):
+    name = f'Any {y}'
+    ws = wb.create_sheet(name)
+    title(ws, f'ANY {y} · RIUDOMS', 'Resum de cada mes de l\'any i total anual. En vermell / blau, el mes amb el valor més alt / més baix de cada columna.', 30)
+    nav(ws, 1, 12)
+    rows = [{'label': MESOS[m - 1], 'cond_col': 'D', 'cond_val': y * 100 + m, 'days': days_in_month(y, m)} for m in range(1, 13)]
+    nd = sum(1 for d, _ in data if d.year == y)
+    rows.append({'label': f'TOTAL {y}', 'cond_col': 'B', 'cond_val': y, 'days': nd})
+    ids = [i for i in ALL if i not in ('d_t', 'd_p')]
+    cols, last = ST.table(ws, ctx, 4, 1, rows, ids, label_head='Mes', total_rows=(12,))
+    ws.freeze_panes = 'B6'
+    # gràfics
+    dy = df[df.index.year == y]
+    r = last + 3
+    if dy.tmax.notna().any():
+        m = monthly_frame(dy)
+        p1 = CH.monthly_overview(m, f'Any {y}: temperatura i precipitació mensual', 'Valors mensuals calculats a partir de les dades diàries', os.path.join(tmp, f'y{y}_m.png'))
+        h = add_image(ws, p1, f'A{r}', 1000); r += int(h / 20) + 2
+        p2 = CH.daily_temperature(dy, f'Any {y}: temperatures diàries', 'Tmàx i Tmín de cada dia; línia negra = mitjana mòbil de 15 dies', os.path.join(tmp, f'y{y}_d.png'))
+        add_image(ws, p2, f'A{r}', 1000)
+    ws.sheet_properties.tabColor = '2E4A7D'
+    return name
+
+def monthly_frame(d):
+    g = d.groupby(d.index.to_period('M'))
+    m = pd.DataFrame({'tmed': g.tmed.mean(), 'tmax_mean': g.tmax.mean(), 'tmin_mean': g.tmin.mean(),
+                      'tmax_abs': g.tmax.max(), 'tmin_abs': g.tmin.min(), 'prec': g.prec.sum(min_count=1),
+                      'n': g.tmax.count()})
+    return m[m.n > 0]
+
+def build_month(wb, y, m, days, df, tmp):
+    name = f'{ABR[m-1]}{str(y)[2:]}'
+    ws = wb.create_sheet(name)
+    ws.cell(1, 1, f'{MESOS[m-1].upper()} {y} · Riudoms').font = f(True, 14, NAVY)
+    ws.cell(2, 1, 'En vermell, el valor més alt del mes de cada variable; en blau, el més baix.').font = f(False, 9, MUTED, True)
+    nav(ws, 1, 16)
+    for c1, c2, lab, col, bg in GROUPS:
+        ws[f'{c1}3'] = lab
+        ws.merge_cells(f'{c1}3:{c2}3')
+        ws[f'{c1}3'].font = f(True, 9, WHITE); ws[f'{c1}3'].fill = fill(col); ws[f'{c1}3'].alignment = CENTER
+    header(ws, 4, 1, ['Dia'] + [c[1] for c in MCOLS], height=28)
+    first = 5
+    for i, (d, r) in enumerate(days):
+        row = first + i
+        c = ws.cell(row, 1, d); c.number_format = 'dd/mm'; c.font = f(True, 9); c.alignment = CENTER; c.border = BOX
+        if d.weekday() >= 5: c.fill = fill('F2F2F2')
+        for letter, _, key, fmt in MCOLS:
+            cc = ws[f'{letter}{row}']; cc.value = r.get(key)
+            cc.number_format = fmt; cc.font = f(False, 9); cc.alignment = CENTER; cc.border = BOX
+    last = first + len(days) - 1
+    for col_from, col_to, _, _, bg in GROUPS:
+        for col in range(ord(col_from), ord(col_to) + 1):
+            for r in range(first, last + 1):
+                ws[f'{chr(col)}{r}'].fill = fill(bg)
+    # ressaltar extrems de cada variable
+    for letter, _, key, fmt in MCOLS:
+        if key in ('dir_ratxa', 'dir_dominant'): continue
+        rg = f'{letter}{first}:{letter}{last}'
+        if key in ('prec', 'int_max'):
+            ws.conditional_formatting.add(rg, FormulaRule(formula=[f'AND({letter}{first}>0,{letter}{first}=MAX(${letter}${first}:${letter}${last}))'], font=ST.HI_MAX.font, fill=ST.HI_MAX.fill))
+        else:
+            ws.conditional_formatting.add(rg, Rule(type='top10', rank=1, dxf=ST.HI_MAX))
+            ws.conditional_formatting.add(rg, Rule(type='top10', rank=1, bottom=True, dxf=ST.HI_MIN))
+    # files de resum
+    rs = last + 2
+    stats = [('Mitjana', 'AVERAGE', None), ('Mediana', 'MEDIAN', None), ('Màxim', 'MAX', 'HI'), ('Dia del màxim', 'DMAX', None),
+             ('Mínim', 'MIN', 'LO'), ('Dia del mínim', 'DMIN', None), ('Total', 'SUM', None)]
+    for k, (lab, fn, tone) in enumerate(stats):
+        r = rs + k
+        c = ws.cell(r, 1, lab); c.font = f(True, 8.5, WHITE); c.fill = fill(NAVY); c.alignment = CENTER
+        for letter, _, key, fmt in MCOLS:
+            if key in ('dir_ratxa',): continue
+            if key == 'dir_dominant': continue
+            if fn == 'SUM' and key != 'prec': continue
+            R = f'{letter}{first}:{letter}{last}'
+            cc = ws[f'{letter}{r}']
+            if fn in ('DMAX', 'DMIN'):
+                ref = f'{letter}{r-1}'
+                cc.value = f'=IFERROR(INDEX($A${first}:$A${last},MATCH({ref},{R},0)),"—")'
+                cc.number_format = 'dd/mm'
+            else:
+                cc.value = f'=IF(COUNT({R})=0,"—",{fn}({R}))'
+                cc.number_format = fmt
+            cc.font = f(True, 9, '1B4F72' if tone == 'LO' else 'B03A2E' if tone == 'HI' else INK)
+            cc.alignment = CENTER; cc.border = BOX; cc.fill = fill('FADBD8' if tone == 'HI' else 'D6EAF8' if tone == 'LO' else 'EAF0F8')
+    rd = rs + len(stats) + 1
+    ws.cell(rd, 1, 'Direcció de vent dominant més freqüent del mes:').font = f(True, 9, NAVY)
+    cnt = f'COUNTIF(L{first}:L{last},{ST.CARDS})'
+    ws[f'F{rd}'] = ArrayFormula(f'F{rd}', f'=IF(MAX({cnt})=0,"—",INDEX({ST.CARDS},MATCH(MAX({cnt}),{cnt},0)))')
+    ws[f'F{rd}'].font = f(True, 10, NAVY)
+    widths(ws, {'A': 9})
+    for i in range(2, 17): ws.column_dimensions[L(i)].width = 9
+    ws.freeze_panes = 'B5'
+    # gràfic
+    dm = df[(df.index.year == y) & (df.index.month == m)]
+    p = CH.month_figure(dm, f'{MESOS[m-1]} {y} · Riudoms', os.path.join(tmp, f'm{y}{m:02d}.png'))
+    add_image(ws, p, 'R2', 760)
+    ws.sheet_properties.tabColor = 'A6A6A6'
+    return name
+
+def build_graphs(wb, df, tmp):
+    ws = wb.create_sheet('Gràfics')
+    title(ws, 'GRÀFICS · Evolució i comparació', 'Imatges regenerades cada nit amb totes les dades. Una sola escala per panell; etiquetes als valors extrems.', 16)
+    nav(ws, 1, 16)
+    r = 4
+    figs = [
+        CH.monthly_overview(monthly_frame(df), 'Evolució mensual de tota la sèrie', 'Temperatura i precipitació de cada mes · les línies verticals separen els anys', os.path.join(tmp, 'g_m.png')),
+        CH.daily_temperature(df, 'Temperatures diàries de tota la sèrie', 'Tmàx i Tmín de cada dia; línia negra = mitjana mòbil de 15 dies', os.path.join(tmp, 'g_d.png')),
+        CH.year_compare(df, os.path.join(tmp, 'g_y.png')),
+        CH.cumulative_precip(df, os.path.join(tmp, 'g_c.png')),
+        CH.monthly_boxplots(df, os.path.join(tmp, 'g_b.png')),
+        CH.calendar_heatmap(df, os.path.join(tmp, 'g_h.png')),
+        CH.wind_figure(df, os.path.join(tmp, 'g_w.png')),
+        CH.pressure_daily(df, os.path.join(tmp, 'g_p.png')),
+    ]
+    for p in figs:
+        h = add_image(ws, p, f'A{r}', 1000)
+        r += int(h / 20) + 2
+    ws.sheet_properties.tabColor = '8E44AD'
+
 # ─── Main ────────────────────────────────────────────────────────────────────
+def to_frame(data):
+    df = pd.DataFrame([{**{k: r.get(k) for k in FIELDS}, 'data': pd.Timestamp(d)} for d, r in data]).set_index('data')
+    for k in FIELDS:
+        if k != 'dir_dominant':
+            df[k] = pd.to_numeric(df[k], errors='coerce')
+    return df
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out')
@@ -697,36 +749,44 @@ def main():
     ap.add_argument('--updated', default=None)
     o = ap.parse_args()
     data = load(o.repo)
+    df = to_frame(data)
+    tmp = tempfile.mkdtemp(prefix='riudoms_')
     wb = Workbook()
     wb.active.title = 'Portada'
     a, b = 5, 4 + len(data)
-    # mesos amb alguna dada
+    ctx = ST.Ctx(SD, a, b)
     months = sorted({(d.year, d.month) for d, r in data if r['font']})
     years = sorted({y for y, _ in months})
-    mlast = build_mensual(wb, months, a, b)
-    build_anual(wb, years, a, b)
+    rm = build_mensual(wb, ctx, months)
+    build_anual(wb, ctx, years, data)
+    build_clima(wb, ctx, data, rm)
+    ynames = [build_year(wb, ctx, y, data, df, tmp) for y in reversed(years)]
     build_records(wb, a, b)
-    build_top(wb, a, b, months, mlast)
+    build_top(wb, a, b, months, rm)
     build_serie(wb, data)
-    build_graphs(wb, mlast, a, b)
+    build_graphs(wb, df, tmp)
     build_dict(wb)
     mnames = []
     for y, m in months:
         days = [(d, r) for d, r in data if d.year == y and d.month == m]
-        mnames.append(build_month(wb, y, m, days))
-    order = ['Portada', 'Rècords i extrems', 'Resum mensual', 'Resum anual', 'TOP 10', 'Gràfics', 'Sèrie diària', 'Diccionari'] + mnames
+        mnames.append(build_month(wb, y, m, days, df, tmp))
+    order = (['Portada', 'Rècords i extrems', 'Resum mensual', 'Resum anual', 'Climatologia'] + ynames +
+             ['Gràfics', 'TOP 10', 'Sèrie diària', 'Diccionari'] + list(reversed(mnames)))
     wb._sheets = [wb[n] for n in order]
     updated = o.updated or dt.datetime.now().strftime('%d/%m/%Y %H:%M')
     desc = {'Rècords i extrems': 'Valors més extrems de tota la sèrie, ratxes i avís de nou rècord',
-            'Resum mensual': 'Estadístiques de cada mes i comparació amb l\'any anterior',
-            'Resum anual': 'Estadístiques de cada any natural i del període complet',
+            'Resum mensual': 'Cada mes: mitjanes, medianes, percentils, extrems, llindars i índexs',
+            'Resum anual': 'Cada any natural, el total de la sèrie i l\'any hidrològic',
+            'Climatologia': 'Per mes de l\'any i per estacions, tots els anys junts',
+            'Gràfics': 'Gràfics de tota la sèrie: evolució, comparació d\'anys, distribucions, vent',
             'TOP 10': 'Els 10 dies més extrems, rànquing de mesos i explorador mensual',
-            'Gràfics': 'Evolució mensual i darrers 365 dies',
             'Sèrie diària': 'Base de dades: un dia per fila',
             'Diccionari': 'Definició de variables i incidències de qualitat'}
-    build_cover(wb, a, b, [(n, desc[n]) for n in order[1:8]] + [(f'{mnames[0]} … {mnames[-1]}', 'Un full per mes amb dades diàries i 4 gràfics')], updated)
-    # l'enllaç del rang de mesos apunta al darrer mes
-    ws = wb['Portada']; ws.cell(26 + 7, 2).hyperlink = f"#'{mnames[-1]}'!A1"
+    for yn in ynames: desc[yn] = f'Els 12 mesos de l\'{yn.lower()} i el total anual, amb gràfics'
+    idx = [(n, desc[n]) for n in order[1:5 + len(ynames) + 4]]
+    idx.append((f'{mnames[-1]} … {mnames[0]}', 'Un full per mes (del més recent al més antic) amb dades diàries, extrems i gràfic'))
+    build_cover(wb, a, b, idx, updated)
+    ws = wb['Portada']; ws.cell(26 + len(idx) - 1, 2).hyperlink = f"#'{mnames[-1]}'!A1"
     for w in wb.worksheets:
         w.page_setup.orientation = 'landscape'
         w.page_setup.fitToWidth = 1; w.page_setup.fitToHeight = 0
@@ -737,4 +797,6 @@ def main():
     print(f'OK {o.out}: {len(data)} dies, {len(months)} mesos, darrer dia {data[-1][0]}')
 
 if __name__ == '__main__':
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     main()
