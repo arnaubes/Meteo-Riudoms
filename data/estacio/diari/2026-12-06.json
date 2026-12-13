@@ -1,0 +1,30 @@
+{
+  "data": "2026-12-06",
+  "tmax": 15.9,
+  "tmin": 6.3,
+  "tmed": 10.9,
+  "hrmax": 88,
+  "hrmin": 66.4,
+  "prec": 0,
+  "int_max": 0,
+  "ratxa": 22.2,
+  "vel_mitjana": 5.8,
+  "dir_ratxa": 300,
+  "dir_dominant": "NO",
+  "pmax": 1033.1,
+  "pmin": 1028.6,
+  "thw_max": 15.5,
+  "thw_min": 5.3,
+  "_qualitat": {
+    "registres": 96,
+    "registres_esperats": 96,
+    "interval_min": 15,
+    "complet": true,
+    "sensors": [
+      "242/20",
+      "365/22",
+      "509/27",
+      "37/24"
+    ]
+  }
+}
