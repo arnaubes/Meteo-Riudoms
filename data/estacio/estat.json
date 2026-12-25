@@ -1,8 +1,10 @@
 {
-  "execucio_utc": "2026-12-24T03:09:39.204Z",
-  "ok": [],
+  "execucio_utc": "2026-12-25T02:29:15.117Z",
+  "ok": [
+    "2026-12-24"
+  ],
   "buits": [],
   "errors": [],
   "avisos": [],
-  "darrer_dia_disponible": "2026-12-23"
+  "darrer_dia_disponible": "2026-12-24"
 }

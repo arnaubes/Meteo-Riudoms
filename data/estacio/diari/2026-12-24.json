@@ -1,0 +1,30 @@
+{
+  "data": "2026-12-24",
+  "tmax": 15.8,
+  "tmin": 10.1,
+  "tmed": 12.8,
+  "hrmax": 81.8,
+  "hrmin": 48.7,
+  "prec": 0,
+  "int_max": 0,
+  "ratxa": 54.5,
+  "vel_mitjana": 19.3,
+  "dir_ratxa": 296,
+  "dir_dominant": "ONO",
+  "pmax": 1030.8,
+  "pmin": 1028.2,
+  "thw_max": 13.3,
+  "thw_min": 6.3,
+  "_qualitat": {
+    "registres": 96,
+    "registres_esperats": 96,
+    "interval_min": 15,
+    "complet": true,
+    "sensors": [
+      "242/20",
+      "365/22",
+      "509/27",
+      "37/24"
+    ]
+  }
+}
